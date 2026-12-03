@@ -1,0 +1,14 @@
+[package]
+name = "rats-config"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Configuração TOML em camadas para aplicações rats"
+repository = "https://github.com/Rats-Software-Nest/rats-config"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1.2.3"
+directories = "6"
+tempfile = "3"
