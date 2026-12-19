@@ -13,6 +13,33 @@ pub fn config_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|dirs| dirs.config_dir().join("rats"))
 }
 
+/// Diretórios da aplicação. O identificador aceita letras ASCII, dígitos, hífen e sublinhado.
+#[derive(Debug, Clone)]
+pub struct AppDirs {
+    pub config: PathBuf,
+    pub cache: PathBuf,
+    pub state: PathBuf,
+    pub runtime: Option<PathBuf>,
+}
+
+pub fn app_dirs(id: &str) -> Option<AppDirs> {
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    let base = directories::BaseDirs::new()?;
+    let scoped = |p: &Path| p.join("rats").join(id);
+    Some(AppDirs {
+        config: scoped(base.config_dir()),
+        cache: scoped(base.cache_dir()),
+        state: scoped(base.state_dir().unwrap_or_else(|| base.data_local_dir())),
+        runtime: base.runtime_dir().map(scoped),
+    })
+}
+
 fn read(path: &Path) -> io::Result<Table> {
     match fs::read_to_string(path) {
         Ok(text) => toml::from_str(&text).map_err(|err| {
