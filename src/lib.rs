@@ -163,6 +163,7 @@ mod tests {
             io::ErrorKind::InvalidData
         );
     }
+
     fn roots<'a>(state: Option<&'a Path>, runtime: Option<&'a Path>) -> Roots<'a> {
         Roots {
             config: Path::new("/h/.config"),
