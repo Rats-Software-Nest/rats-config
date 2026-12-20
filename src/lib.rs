@@ -13,31 +13,77 @@ pub fn config_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|dirs| dirs.config_dir().join("rats"))
 }
 
-/// Diretórios da aplicação. O identificador aceita letras ASCII, dígitos, hífen e sublinhado.
-#[derive(Debug, Clone)]
+/// Diretórios de uma aplicação rats, todos sob o subdiretório `rats/<id>`.
+///
+/// No Linux, os caminhos seguem a especificação XDG Base Directory, por exemplo
+/// `~/.config/rats/<id>`, `~/.cache/rats/<id>` e `~/.local/state/rats/<id>`.
+/// A biblioteca só resolve os caminhos: criar os diretórios e definir permissões
+/// fica a cargo da aplicação.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppDirs {
+    /// Configuração editável pelo usuário.
     pub config: PathBuf,
+    /// Cache descartável.
     pub cache: PathBuf,
+    /// Estado persistente da aplicação, como histórico e sessões. Usa o diretório
+    /// de dados locais quando o sistema não define um diretório de estado.
     pub state: PathBuf,
+    /// Dados voláteis da sessão, como sockets. `None` quando o sistema não os define.
     pub runtime: Option<PathBuf>,
 }
 
-pub fn app_dirs(id: &str) -> Option<AppDirs> {
-    if id.is_empty()
-        || !id
+/// Diretórios base do sistema, separados da resolução para permitir testes.
+struct Roots<'a> {
+    config: &'a Path,
+    cache: &'a Path,
+    state: Option<&'a Path>,
+    data_local: &'a Path,
+    runtime: Option<&'a Path>,
+}
+
+/// Indica se `id` pode nomear o subdiretório de uma aplicação.
+///
+/// Aceita apenas letras ASCII, dígitos, hífen e sublinhado, o que exclui
+/// separadores de caminho, `.` e `..`.
+pub fn is_valid_app_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
+}
+
+fn resolve(id: &str, roots: Roots<'_>) -> Option<AppDirs> {
+    if !is_valid_app_id(id) {
+        return None;
+    }
+    let scoped = |p: &Path| p.join("rats").join(id);
+    Some(AppDirs {
+        config: scoped(roots.config),
+        cache: scoped(roots.cache),
+        state: scoped(roots.state.unwrap_or(roots.data_local)),
+        runtime: roots.runtime.map(scoped),
+    })
+}
+
+/// Resolve os diretórios da aplicação `id`.
+///
+/// Retorna `None` quando `id` é inválido (veja [`is_valid_app_id`]) ou quando o
+/// sistema não informa o diretório pessoal do usuário.
+pub fn app_dirs(id: &str) -> Option<AppDirs> {
+    if !is_valid_app_id(id) {
         return None;
     }
     let base = directories::BaseDirs::new()?;
-    let scoped = |p: &Path| p.join("rats").join(id);
-    Some(AppDirs {
-        config: scoped(base.config_dir()),
-        cache: scoped(base.cache_dir()),
-        state: scoped(base.state_dir().unwrap_or_else(|| base.data_local_dir())),
-        runtime: base.runtime_dir().map(scoped),
-    })
+    resolve(
+        id,
+        Roots {
+            config: base.config_dir(),
+            cache: base.cache_dir(),
+            state: base.state_dir(),
+            data_local: base.data_local_dir(),
+            runtime: base.runtime_dir(),
+        },
+    )
 }
 
 fn read(path: &Path) -> io::Result<Table> {
@@ -116,5 +162,80 @@ mod tests {
                 .kind(),
             io::ErrorKind::InvalidData
         );
+    }
+    fn roots<'a>(state: Option<&'a Path>, runtime: Option<&'a Path>) -> Roots<'a> {
+        Roots {
+            config: Path::new("/h/.config"),
+            cache: Path::new("/h/.cache"),
+            state,
+            data_local: Path::new("/h/.local/share"),
+            runtime,
+        }
+    }
+
+    #[test]
+    fn resolves_app_dirs_under_rats_namespace() {
+        let dirs = resolve(
+            "rats-chatgpt",
+            roots(
+                Some(Path::new("/h/.local/state")),
+                Some(Path::new("/run/user/1000")),
+            ),
+        )
+        .unwrap();
+        assert_eq!(dirs.config, Path::new("/h/.config/rats/rats-chatgpt"));
+        assert_eq!(dirs.cache, Path::new("/h/.cache/rats/rats-chatgpt"));
+        assert_eq!(dirs.state, Path::new("/h/.local/state/rats/rats-chatgpt"));
+        assert_eq!(
+            dirs.runtime.as_deref(),
+            Some(Path::new("/run/user/1000/rats/rats-chatgpt"))
+        );
+    }
+
+    #[test]
+    fn state_falls_back_to_local_data_and_runtime_is_optional() {
+        let dirs = resolve("rtm_2", roots(None, None)).unwrap();
+        assert_eq!(dirs.state, Path::new("/h/.local/share/rats/rtm_2"));
+        assert_eq!(dirs.runtime, None);
+    }
+
+    #[test]
+    fn rejects_invalid_identifiers() {
+        for id in [
+            "",
+            ".",
+            "..",
+            "../secret",
+            "a/b",
+            "a\\b",
+            "/abs",
+            "C:",
+            "com espaço",
+            "ação",
+            "a.b",
+        ] {
+            assert!(!is_valid_app_id(id), "{id:?}");
+            assert!(resolve(id, roots(None, None)).is_none(), "{id:?}");
+            assert!(app_dirs(id).is_none(), "{id:?}");
+        }
+        assert!(is_valid_app_id("rats-chatgpt_2"));
+    }
+
+    #[test]
+    fn app_dirs_uses_system_directories() {
+        let Some(base) = directories::BaseDirs::new() else {
+            assert!(app_dirs("rats-config").is_none());
+            return;
+        };
+        let dirs = app_dirs("rats-config").unwrap();
+        assert_eq!(
+            dirs.config,
+            base.config_dir().join("rats").join("rats-config")
+        );
+        assert_eq!(
+            dirs.cache,
+            base.cache_dir().join("rats").join("rats-config")
+        );
+        assert!(dirs.state.ends_with(Path::new("rats").join("rats-config")));
     }
 }

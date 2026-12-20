@@ -2,4 +2,9 @@
 
 <a href="../rustdoc/rats_config/index.html">Abrir Rustdoc</a>.
 
-Use `app_dirs` com um identificador ASCII de aplicação. `AppDirs` separa configuração, cache, estado e dados voláteis. `load` aplica padrões, configurações globais e configurações locais. `save` substitui o TOML por gravação atômica.
+- `app_dirs(id) -> Option<AppDirs>`: diretórios `config`, `cache`, `state` e `runtime` da aplicação sob `rats/<id>`.
+- `is_valid_app_id(id) -> bool`: valida o identificador aceito por `app_dirs`.
+- `config_dir() -> Option<PathBuf>`: diretório de configuração global do ecossistema.
+- `load` e `save`: configuração TOML em camadas e gravação atômica.
+
+Detalhes e exemplos em [Uso](../guide/uso.md).
