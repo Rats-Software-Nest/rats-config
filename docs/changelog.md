@@ -1,6 +1,6 @@
 # Mudanças
 
-## Em desenvolvimento
+## 0.1.1
 
 - Adiciona `AppDirs`, `app_dirs` e `is_valid_app_id` para resolver os diretórios de configuração, cache, estado e dados voláteis de cada aplicação sob `rats/<id>`, rejeitando identificadores fora de `[A-Za-z0-9_-]`.
 - Adiciona a documentação Sphinx/MyST com Rustdoc e o workflow `docs.yml`.
